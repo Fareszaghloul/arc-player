@@ -39,6 +39,7 @@
 #endif
 
 #if defined(Q_OS_WIN)
+#include <qt_windows.h>
 #include <QtGui/private/qguiapplication_p.h> // QNativeInterface::Private::QWindowsApplication
 #endif
 
@@ -133,6 +134,24 @@ QStringList g_qtFlags = {
   "--enable-gpu-rasterization",
   "--disable-features=MediaSessionService"
 };
+
+#ifdef Q_OS_WIN
+/////////////////////////////////////////////////////////////////////////////////////////
+// True if an AMD graphics card (PCI vendor 1002) is driving any part of the desktop
+static bool hasAmdDisplayAdapter()
+{
+  DISPLAY_DEVICEW device = {};
+  device.cb = sizeof(device);
+  for (DWORD i = 0; EnumDisplayDevicesW(nullptr, i, &device, 0); i++)
+  {
+    if ((device.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) &&
+        QString::fromWCharArray(device.DeviceID).contains("VEN_1002", Qt::CaseInsensitive))
+      return true;
+    device.cb = sizeof(device);
+  }
+  return false;
+}
+#endif
 
 /////////////////////////////////////////////////////////////////////////////////////////
 int main(int argc, char *argv[])
@@ -436,8 +455,23 @@ int main(int argc, char *argv[])
     if (parser.isSet("ignore-certificate-errors"))
       chromiumFlags << "--ignore-certificate-errors";
 
+#ifdef Q_OS_WIN
+    // AMD's OpenGL driver never frees the D3D11 textures Qt WebEngine shares with it, one per
+    // web frame (about 4 MB each, so gigabytes within a minute of any animation). Composite the
+    // page on the CPU there instead. Video is drawn by mpv and is not affected.
+    // See https://github.com/GPUOpen-Drivers/AMD-Gfx-Drivers/issues/114
+    if (hasAmdDisplayAdapter())
+      chromiumFlags << "--disable-gpu-compositing";
+#endif
+
     if (!chromiumFlags.isEmpty())
+    {
+      // Keep any flags the user set themselves
+      const QString userFlags = qEnvironmentVariable("QTWEBENGINE_CHROMIUM_FLAGS");
+      if (!userFlags.isEmpty())
+        chromiumFlags.prepend(userFlags);
       qputenv("QTWEBENGINE_CHROMIUM_FLAGS", chromiumFlags.join(" ").toUtf8());
+    }
 
     if (parser.isSet("remote-debugging-port"))
       qputenv("QTWEBENGINE_REMOTE_DEBUGGING", parser.value("remote-debugging-port").toUtf8());
