@@ -5,6 +5,7 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -27,6 +28,16 @@ static const int FEED_TIMEOUT_MS = 15000;
 static const int DOWNLOAD_STALL_TIMEOUT_MS = 60000;
 static const int STARTUP_CHECK_DELAY_MS = 4000;
 
+// How often a running Arc checks again. Overridable at build time for testing.
+#ifndef ARC_UPDATE_RECHECK_MS
+#define ARC_UPDATE_RECHECK_MS (60 * 60 * 1000)
+#endif
+static const int RECHECK_POLL_MS = qMin(60 * 1000, ARC_UPDATE_RECHECK_MS);
+
+// Playback must have stopped for this long before an update may restart Arc, so the
+// gap between two episodes does not count as the end.
+static const int PLAYBACK_END_DELAY_MS = 30 * 1000;
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 UpdaterComponent::UpdaterComponent(QObject* parent)
   : ComponentBase(parent),
@@ -42,10 +53,26 @@ void UpdaterComponent::componentPostInitialize()
   connect(&PlayerComponent::Get(), &PlayerComponent::stateChanged, this,
           [this](PlayerComponent::State state, PlayerComponent::State)
   {
-    m_mediaActive = state == PlayerComponent::State::playing ||
-                    state == PlayerComponent::State::paused ||
-                    state == PlayerComponent::State::buffering;
-    if (!m_mediaActive && m_phase == "waiting")
+    bool active = state == PlayerComponent::State::playing ||
+                  state == PlayerComponent::State::paused ||
+                  state == PlayerComponent::State::buffering;
+    if (active)
+    {
+      m_playbackEndTimer.stop();
+      m_mediaActive = true;
+    }
+    else if (m_mediaActive && !m_playbackEndTimer.isActive())
+    {
+      m_playbackEndTimer.start();
+    }
+  });
+
+  m_playbackEndTimer.setSingleShot(true);
+  m_playbackEndTimer.setInterval(PLAYBACK_END_DELAY_MS);
+  connect(&m_playbackEndTimer, &QTimer::timeout, this, [this]()
+  {
+    m_mediaActive = false;
+    if (m_phase == "waiting")
     {
       qInfo() << "Updater: playback ended, installing the downloaded update";
       launchInstaller(true);
@@ -65,6 +92,34 @@ void UpdaterComponent::componentPostInitialize()
   // Check on every launch, independent of which page is showing.
   if (SettingsComponent::Get().value(SETTINGS_SECTION_MAIN, "checkForUpdates").toBool())
     QTimer::singleShot(STARTUP_CHECK_DELAY_MS, this, [this]() { check(false); });
+
+  // ... and again while Arc stays open.
+  m_sinceCheck.start();
+  auto* pollTimer = new QTimer(this);
+  connect(pollTimer, &QTimer::timeout, this, &UpdaterComponent::recheckIfDue);
+  pollTimer->start(RECHECK_POLL_MS);
+  connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, &UpdaterComponent::recheckIfDue);
+#endif
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+void UpdaterComponent::recheckIfDue()
+{
+  if (qGuiApp->applicationState() == Qt::ApplicationActive && m_sinceCheck.hasExpired(ARC_UPDATE_RECHECK_MS))
+    recheck();
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+void UpdaterComponent::recheck()
+{
+#ifndef DISABLE_UPDATE_CHECK
+  // No result yet: the check at launch is still to come. Already available: it is being
+  // downloaded, waiting or on offer, and a failed check would disturb that.
+  if (m_result == Result::None || m_result == Result::Available)
+    return;
+  if (!SettingsComponent::Get().value(SETTINGS_SECTION_MAIN, "checkForUpdates").toBool())
+    return;
+  check(true);
 #endif
 }
 
@@ -203,6 +258,7 @@ void UpdaterComponent::check(bool force)
   request.setRawHeader("Cache-Control", "no-cache");
   request.setTransferTimeout(FEED_TIMEOUT_MS);
 
+  m_sinceCheck.start();
   m_feedReply = m_network->get(request);
   QNetworkReply* reply = m_feedReply;
   connect(reply, &QNetworkReply::finished, this, [this, reply]() { onFeedFinished(reply); });

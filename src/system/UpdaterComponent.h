@@ -2,9 +2,11 @@
 #define UPDATERCOMPONENT_H
 
 #include <QCryptographicHash>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QNetworkAccessManager>
 #include <QPointer>
+#include <QTimer>
 #include <QVariantMap>
 
 #include "ComponentManager.h"
@@ -46,6 +48,11 @@ class QNetworkReply;
 // If media is playing or paused, installation waits until playback ends. If Arc is
 // closed first, the verified installer runs on exit and does not reopen Arc.
 //
+// Arc can stay open for days, or hidden in the tray, so the feed is checked again every
+// hour while Arc is the active app, when Arc becomes active after longer than that, and
+// when Arc is opened while already running. It is not checked while another app is in
+// front, so an update never interrupts a game.
+//
 // With automatic updates off, updateAvailable lets the page ask the user, and
 // install() downloads, verifies and installs right away.
 //
@@ -65,6 +72,9 @@ public:
   // Fetch the feed and emit updateAvailable, upToDate or updateError. The first
   // result is reused for the rest of the session unless force is true.
   Q_INVOKABLE void check(bool force = false);
+
+  // Check the feed again, unless an update was already found or checks are off.
+  void recheck();
 
   // Download (if not already downloaded), verify and install the update announced by
   // the last updateAvailable now, even during playback: the user asked for it.
@@ -92,6 +102,7 @@ private:
   static QString platformKey();
   static bool isAllowedUrl(const QUrl& url);
 
+  void recheckIfDue();
   void startDownload(bool automatic);
   void onFeedFinished(QNetworkReply* reply);
   void onDownloadFinished();
@@ -121,7 +132,9 @@ private:
   qint64 m_total = 0;
 
   bool m_automatic = false;        // the running download was started automatically
-  bool m_mediaActive = false;      // something is playing, paused or buffering
+  bool m_mediaActive = false;      // something is playing, or was moments ago
+  QTimer m_playbackEndTimer;       // tells the end of playback from a gap between episodes
+  QElapsedTimer m_sinceCheck;      // time since the feed was last requested
   bool m_installerLaunched = false;
   QString m_readyInstaller;        // verified installer waiting to run
 

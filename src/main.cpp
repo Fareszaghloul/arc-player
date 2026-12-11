@@ -15,6 +15,7 @@
 
 #include "shared/Names.h"
 #include "system/SystemComponent.h"
+#include "system/UpdaterComponent.h"
 #include "Paths.h"
 #include "core/ProfileManager.h"
 #include "player/PlayerComponent.h"
@@ -622,6 +623,8 @@ int main(int argc, char *argv[])
       // Handle other app focus by raising window
       QObject::connect(uniqueApp, &UniqueApplication::otherApplicationStarted, []() {
         WindowManager::Get().raiseWindow();
+        // Opening Arc again is the user's cue that it should be up to date.
+        UpdaterComponent::Get().recheck();
       });
     });
     engine->load(QUrl(QStringLiteral("qrc:/webview.qml")));
