@@ -472,6 +472,20 @@ progress::-webkit-progress-value { background-color: var(--arc-accent); }
     text-shadow: 0 1px 8px rgba(0, 0, 0, 0.75);
 }
 
+/* ------------------------------------------------------------ search
+ *
+ * Search is for finding something to watch, so the People section is left out. A
+ * search that matches nothing but people says so instead of showing an empty page.
+ */
+#searchPage .verticalSection:has(.card[data-type="Person"]) { display: none !important; }
+#searchPage .searchResults:has(.card[data-type="Person"]):not(:has(.card:not([data-type="Person"])))::before {
+    content: "No movies or shows found";
+    display: block;
+    padding: 2em 0;
+    text-align: center;
+    opacity: 0.7;
+}
+
 /* ------------------------------------------------------------ home screen
  *
  * Built with native/arcHome.js: a full-bleed hero under the header, library
