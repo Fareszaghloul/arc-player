@@ -1097,6 +1097,26 @@ void PlayerComponent::setSubtitleDelay(qint64 milliseconds)
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
+void PlayerComponent::setSubtitleRaise(double percent)
+{
+  if (!m_mpv) {
+    qWarning() << "PlayerComponent::setSubtitleRaise: mpv not initialized yet";
+    return;
+  }
+
+  percent = qBound(0.0, percent, 90.0);
+  if (percent == m_subtitleRaise)
+    return;
+
+  if (m_subtitleRaise == 0)
+    m_subtitleBasePos = m_mpv->getProperty( "sub-pos").toDouble();
+  m_subtitleRaise = percent;
+
+  // Subtitles already placed higher than that (the "top" placements) stay where they are.
+  m_mpv->setProperty( "sub-pos", qMin(m_subtitleBasePos, 100.0 - percent));
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////
 void PlayerComponent::setPlaybackRate(int rate)
 {
   if (!m_mpv) {
@@ -1313,8 +1333,12 @@ void PlayerComponent::setAudioConfiguration()
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 void PlayerComponent::updateSubtitleConfiguration()
 {
+  // The settings may change sub-pos, so apply them to the unraised position.
+  const double raise = m_subtitleRaise;
+  setSubtitleRaise(0);
   setSubtitleConfiguration();
   setOtherConfiguration();
+  setSubtitleRaise(raise);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1500,10 +1524,13 @@ void PlayerComponent::setOtherConfiguration()
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 void PlayerComponent::updateConfiguration()
 {
+  const double raise = m_subtitleRaise;
+  setSubtitleRaise(0);
   setAudioConfiguration();
   setVideoConfiguration();
   setSubtitleConfiguration();
   setOtherConfiguration();
+  setSubtitleRaise(raise);
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////

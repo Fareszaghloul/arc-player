@@ -103,6 +103,10 @@ public:
   Q_INVOKABLE virtual void setAudioDelay(qint64 milliseconds);
   Q_INVOKABLE virtual void setSubtitleDelay(qint64 milliseconds);
 
+  // Keep subtitles out of the bottom part of the window, given as a percentage of its
+  // height, while something (the on-screen controls) covers it. 0 puts them back.
+  Q_INVOKABLE virtual void setSubtitleRaise(double percent);
+
   // If enabled, hide the web view (whether it's OSD or not), and show video
   // only. If no video is running, render a black background only.
   Q_INVOKABLE virtual void setVideoOnlyMode(bool enable);
@@ -259,6 +263,8 @@ private:
   int m_lastBufferingPercentage;
   double m_lastPositionUpdate;
   qint64 m_playbackAudioDelay;
+  double m_subtitleRaise = 0;
+  double m_subtitleBasePos = 100; // mpv's sub-pos while not raised
   QQuickWindow* m_window;
   float m_mediaFrameRate;
   QTimer m_restoreDisplayTimer;

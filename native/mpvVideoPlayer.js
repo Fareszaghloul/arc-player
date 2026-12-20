@@ -118,6 +118,10 @@
              * @type {Array<{start: number, end: number}>}
              */
             this._bufferedRanges = [];
+            /**
+             * @type {Function | null} stops watchVideoOsd()
+             */
+            this._osdWatcher = null;
 
             /**
              * @private
@@ -176,6 +180,8 @@
 
                     // Keep video fullscreen - native OSD is above it
                     window.api.player.setVideoRectangle(0, 0, 0, 0);
+
+                    this.watchVideoOsd();
                 }
 
                 if (this._paused) {
@@ -468,7 +474,58 @@
             return Promise.resolve();
         }
 
+        /**
+         * Keep subtitles above the on-screen controls: mpv draws them underneath the
+         * page, so while jellyfin-web shows its control bar they are raised to just
+         * above it, and put back when it hides.
+         * @private
+         */
+        watchVideoOsd() {
+            if (this._osdWatcher) return;
+
+            let scheduled = false;
+            let raise = 0;
+            const update = () => {
+                scheduled = false;
+                if (!this._osdWatcher) return;
+                // jellyfin-web marks the bar hidden first, then adds .hide once it has faded.
+                const controls = document.querySelector('.videoOsdBottom:not(.hide):not(.videoOsdBottom-hidden) .osdControls');
+                const box = controls && controls.getBoundingClientRect();
+                const covered = box && box.height > 0 ? (window.innerHeight - box.top) / window.innerHeight * 100 : 0;
+                const next = Math.round(covered * 10) / 10;
+                if (next === raise) return;
+                raise = next;
+                window.api.player.setSubtitleRaise(next);
+            };
+            const schedule = () => {
+                if (scheduled) return;
+                scheduled = true;
+                setTimeout(update, 0);
+            };
+
+            const observer = new MutationObserver(schedule);
+            observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+            window.addEventListener('resize', schedule);
+            this._osdWatcher = () => {
+                observer.disconnect();
+                window.removeEventListener('resize', schedule);
+                window.api.player.setSubtitleRaise(0);
+            };
+            schedule();
+        }
+
+        /**
+         * @private
+         */
+        unwatchVideoOsd() {
+            if (!this._osdWatcher) return;
+            this._osdWatcher();
+            this._osdWatcher = null;
+        }
+
         removeMediaDialog() {
+            this.unwatchVideoOsd();
+
             window.api.player.stop();
 
             window.api.player.setVideoRectangle(-1, 0, 0, 0);
