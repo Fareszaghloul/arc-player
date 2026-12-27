@@ -20,6 +20,7 @@
 // item's data-id / data-serverid / data-type, exactly like library card buttons.
 (function() {
     const ROTATE_MS = 8000;
+    const IDLE_MS = 5 * 60 * 1000;
     const CACHE_MS = 5 * 60 * 1000;
     const MAX_SLIDES = 6;
     const MAX_RESUME_SLIDES = 2;
@@ -28,6 +29,8 @@
     let cache = { userId: null, at: 0, data: null, pending: null };
     let rotateTimer = null;
     let scheduled = false;
+    let windowShown = true; // false while Arc is minimized or in the tray
+    let lastInput = Date.now();
 
     const themeOn = () => !!(window.ArcTheme && window.ArcTheme.isApplied());
 
@@ -321,7 +324,14 @@
         ).join('') + '<div class="arcHero-scrim"></div>';
 
         const content = createActionHost('arcHero-content');
-        content.innerHTML = contentHtml(apiClient, slides[0]);
+        // Every slide's text and logo is built once, and a slide change only switches which
+        // one shows. Rebuilding it each time left the old logos for the garbage collector,
+        // which hardly ever runs on an idle page: about 2 MB per change, gigabytes in a day.
+        // The hidden logos load too, so a change never shows an empty logo slot.
+        content.innerHTML = slides.map((slide, i) =>
+            `<div class="arcHero-panel"${i === 0 ? '' : ' hidden'}>${contentHtml(apiClient, slide)}</div>`
+        ).join('');
+        const panels = [...content.children];
         hero.appendChild(content);
 
         if (slides.length > 1) {
@@ -331,12 +341,6 @@
                 `<button type="button" class="arcHero-dot${i === 0 ? ' is-active' : ''}" aria-label="${escapeHtml(slide.item.SeriesName || slide.item.Name)}"></button>`
             ).join('');
             hero.appendChild(dots);
-        }
-
-        // Preload title logos so a slide change never shows an empty logo slot.
-        for (const slide of slides) {
-            const logo = artwork(apiClient, slide.item).logo;
-            if (logo) new Image().src = logo;
         }
 
         const SWAP_MS = 220;
@@ -368,7 +372,7 @@
             content.classList.add('is-swapping');
             clearTimeout(swapTimer);
             swapTimer = setTimeout(() => {
-                content.innerHTML = contentHtml(apiClient, slides[current]);
+                panels.forEach((el, i) => { el.hidden = i !== current; });
                 content.classList.remove('is-swapping');
             }, SWAP_MS);
 
@@ -389,6 +393,11 @@
                         stopRotation();
                         return;
                     }
+                    // Not while nobody sees it: Arc minimized or in the tray, another page
+                    // (the player, say) in front of the home page, or nobody at the PC. Each
+                    // fade leaves a little memory behind that an idle page does not clean up.
+                    if (!windowShown || !hero.getClientRects().length) return;
+                    if (Date.now() - lastInput > IDLE_MS) return;
                     show(current + 1);
                 }, ROTATE_MS);
             }
@@ -464,6 +473,17 @@
     }
 
     window.ArcHome = { updateHeader, createActionHost };
+
+    for (const type of ['mousemove', 'pointerdown', 'wheel', 'keydown']) {
+        window.addEventListener(type, () => { lastInput = Date.now(); }, { capture: true, passive: true });
+    }
+
+    // The page itself is not told: document.visibilityState stays "visible" in Arc.
+    if (window.apiPromise) {
+        window.apiPromise.then((api) => {
+            api.window.shownChanged.connect((shown) => { windowShown = shown; });
+        }).catch((e) => console.warn('Arc home: window state unavailable', e));
+    }
 
     window.addEventListener('scroll', updateHeader, { passive: true });
     window.addEventListener('resize', () => {

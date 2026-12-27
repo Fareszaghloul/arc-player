@@ -392,6 +392,8 @@ void WindowManager::onVisibilityChanged(QWindow::Visibility visibility)
   qDebug() << "onVisibilityChanged: visibility=" << visibility
            << "m_previousVisibility=" << m_previousVisibility;
 
+  emit shownChanged(visibility != QWindow::Hidden && visibility != QWindow::Minimized);
+
   bool isFS = (visibility == QWindow::FullScreen);
   bool wasFS = (m_previousVisibility == QWindow::FullScreen);
 

@@ -58,6 +58,8 @@ public slots:
 
 signals:
   void fullScreenSwitched();
+  // Whether the window can be seen at all: false while minimized or hidden in the tray.
+  void shownChanged(bool shown);
 
 private slots:
   void onVisibilityChanged(QWindow::Visibility visibility);
